@@ -75,6 +75,70 @@ PanelWindow {
             root.pinnedApps.filter(id => root.entryKey(id) !== key))
     }
 
+    // Move the pinned app at position `from` to position `to` (both indices
+    // into the pinned part of dockEntries). The stored list is rewritten
+    // without duplicates — dockEntries already ignores them, so its indices
+    // only line up with the de-duplicated list.
+    function movePinned(from: int, to: int): void {
+        if (from === to || from < 0 || to < 0)
+            return
+        let seen = ({})
+        let list = []
+        const pinned = root.pinnedApps
+        for (let i = 0; i < pinned.length; i++) {
+            const key = root.entryKey(pinned[i])
+            if (key === "" || seen[key])
+                continue
+            seen[key] = true
+            list.push(pinned[i])
+        }
+        if (from >= list.length || to >= list.length)
+            return
+        const moved = list.splice(from, 1)[0]
+        list.splice(to, 0, moved)
+        DockSettings.persistPinned(list)
+    }
+
+    // --- REORDERING (drag and drop) ---
+    // A pinned icon dragged sideways moves within the pinned group. The model
+    // is left alone during the drag — a Repeater rebuilds every delegate when
+    // its array model changes, which would drop the drag mid-gesture — and the
+    // icons between the old and the new position slide aside instead (see
+    // DockItem.shift). The new order is written on release.
+    property int dragFrom: -1
+    property int dragTo: -1
+    readonly property bool dragging: dragFrom >= 0
+    // Distance between the centres of two neighbouring icons.
+    readonly property real slotWidth: settings.dock.iconSize + 16
+        + settings.dock.spacing
+    readonly property int pinnedCount: {
+        let n = 0
+        const entries = root.dockEntries
+        for (let i = 0; i < entries.length; i++)
+            if (entries[i].pinned)
+                n++
+        return n
+    }
+
+    function beginDrag(index: int): void {
+        root.closeMenu()
+        root.dragFrom = index
+        root.dragTo = index
+    }
+
+    function finishDrag(): void {
+        const from = root.dragFrom
+        const to = root.dragTo
+        root.dragFrom = -1
+        root.dragTo = -1
+        root.movePinned(from, to)
+    }
+
+    function cancelDrag(): void {
+        root.dragFrom = -1
+        root.dragTo = -1
+    }
+
     // --- APP MODEL ---
     // The desktop entry for a window's app id or a pinned id, or null.
     function lookupEntry(appId: string): var {
@@ -240,9 +304,11 @@ PanelWindow {
     // resizing the layer surface on open/close makes the whole dock flicker.
     // The area stays transparent and click-through (see mask), and the reserved
     // space (exclusiveZone) is set explicitly, so the extra height costs
-    // nothing. Sized for the tallest menu: three 32px rows, 2px apart, in a box
-    // with 8px padding, plus the 8px gap above the pill.
-    readonly property int menuReserve: 3 * 32 + 2 * 2 + 16 + 8
+    // nothing. Sized for the tallest menu: four 36px rows (a pinned, running
+    // app with the launcher button hidden: Unpin, New Window, Close, Dock
+    // Settings), 2px apart, in a box with 8px padding, plus the 8px gap above
+    // the pill.
+    readonly property int menuReserve: 4 * 36 + 3 * 2 + 16 + 8
     implicitHeight: dockHeight + settings.dock.marginBottom + 30 + menuReserve
 
     // Only the pill takes pointer input; the transparent rest of the window
@@ -417,8 +483,10 @@ PanelWindow {
                 delegate: DockItem {
                     id: dockItem
                     required property var modelData
+                    required property int index
 
                     entry: modelData
+                    itemIndex: index
                     iconSize: root.settings.dock.iconSize
                     dockWindow: root
                     Layout.alignment: Qt.AlignVCenter

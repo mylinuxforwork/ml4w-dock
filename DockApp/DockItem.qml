@@ -42,10 +42,81 @@ Item {
         return false
     }
 
-    readonly property bool highlighted: itemMouse.containsMouse || item.menuOpen
+    readonly property bool highlighted: (itemMouse.containsMouse
+        && !(item.dockWindow && item.dockWindow.dragging)) || item.menuOpen
+        || item.dragged
 
     implicitWidth: item.iconSize + 16
     implicitHeight: item.iconSize + 18
+
+    // --- DRAG TO REORDER ---
+    // Position in the dock's item list; pinned items come first, so for them it
+    // is also their position in the pinned group.
+    property int itemIndex: -1
+    // Whether this item is the one being dragged, and how far it has been
+    // moved from its slot (in the row's coordinates).
+    readonly property bool dragged: item.dockWindow !== null
+        && item.dockWindow.dragFrom === item.itemIndex && item.itemIndex >= 0
+    property real dragOffset: 0
+    // Where the press started, in the row's coordinates; the item itself moves
+    // during the drag, so its own coordinates would drift with it.
+    property real pressX: 0
+    // Pointer travel before a press on a pinned icon becomes a drag, so a
+    // slightly shaky click still counts as a click.
+    readonly property int dragThreshold: 8
+
+    // Horizontal displacement: the dragged icon follows the pointer, and the
+    // icons between its old and its new slot step aside by one slot.
+    readonly property real shift: {
+        const dock = item.dockWindow
+        if (!dock || !dock.dragging)
+            return 0
+        if (item.dragged)
+            return item.dragOffset
+        const from = dock.dragFrom
+        const to = dock.dragTo
+        const i = item.itemIndex
+        if (from < to && i > from && i <= to)
+            return -dock.slotWidth
+        if (to < from && i >= to && i < from)
+            return dock.slotWidth
+        return 0
+    }
+
+    // Drawn above its neighbours while dragged.
+    z: item.dragged ? 1 : 0
+
+    transform: Translate {
+        x: item.shift
+        Behavior on x {
+            enabled: !item.dragged
+            NumberAnimation { duration: 200; easing.type: Easing.OutQuint }
+        }
+    }
+
+    function rowX(mouse): real {
+        return itemMouse.mapToItem(item.parent, mouse.x, 0).x
+    }
+
+    function updateDrag(mouse): void {
+        const dock = item.dockWindow
+        const slot = dock.slotWidth
+        // Kept within the pinned group: pinned apps cannot be dropped among the
+        // running ones.
+        const minOffset = -item.itemIndex * slot
+        const maxOffset = (dock.pinnedCount - 1 - item.itemIndex) * slot
+        item.dragOffset = Math.max(minOffset,
+            Math.min(maxOffset, item.rowX(mouse) - item.pressX))
+        dock.dragTo = Math.max(0, Math.min(dock.pinnedCount - 1,
+            item.itemIndex + Math.round(item.dragOffset / slot)))
+    }
+
+    // A model update (a window opening, say) rebuilds every delegate; one that
+    // goes away mid-drag must not leave the dock in drag mode.
+    Component.onDestruction: {
+        if (item.dragged)
+            item.dockWindow.cancelDrag()
+    }
 
     // --- ACTIONS ---
     function launch(): void {
@@ -100,6 +171,11 @@ Item {
             actions.push({ "label": item.windows.length > 1
                                ? "Close All Windows" : "Close Window",
                            "callback": () => item.closeWindows() })
+        // With the launcher button hidden its menu is gone, and with it the
+        // way to the settings dialog; pinned apps offer it instead.
+        if (item.pinned && !DockSettings.launcherButton)
+            actions.push({ "label": "Dock Settings",
+                           "callback": () => DockSettings.dialogOpen = true })
         return actions
     }
 
@@ -174,10 +250,52 @@ Item {
         id: itemMouse
         anchors.fill: parent
         hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
+        cursorShape: item.dragged ? Qt.ClosedHandCursor : Qt.PointingHandCursor
         acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+        // Keeps the pointer while dragging, even outside the item.
+        preventStealing: true
+
+        // Set once a press has turned into a drag, so its release is not also
+        // taken as a click.
+        property bool wasDragged: false
+
+        onPressed: (mouse) => {
+            itemMouse.wasDragged = false
+            item.pressX = item.rowX(mouse)
+        }
+
+        onPositionChanged: (mouse) => {
+            if (!(itemMouse.pressedButtons & Qt.LeftButton) || !item.dockWindow)
+                return
+            if (!item.dragged) {
+                if (!item.pinned || item.dockWindow.pinnedCount < 2
+                        || Math.abs(item.rowX(mouse) - item.pressX)
+                            < item.dragThreshold)
+                    return
+                tooltipTimer.stop()
+                tooltip.visible = false
+                itemMouse.wasDragged = true
+                item.dragOffset = 0
+                item.dockWindow.beginDrag(item.itemIndex)
+            }
+            item.updateDrag(mouse)
+        }
+
+        onReleased: (mouse) => {
+            if (item.dragged && mouse.button === Qt.LeftButton)
+                item.dockWindow.finishDrag()
+        }
+
+        onCanceled: {
+            if (item.dragged)
+                item.dockWindow.cancelDrag()
+        }
 
         onClicked: (mouse) => {
+            if (itemMouse.wasDragged) {
+                itemMouse.wasDragged = false
+                return
+            }
             if (mouse.button === Qt.LeftButton) {
                 item.activate()
             } else if (mouse.button === Qt.MiddleButton) {
@@ -208,7 +326,8 @@ Item {
         id: tooltipTimer
         interval: 400
         onTriggered: {
-            if (itemMouse.containsMouse && !item.menuOpen)
+            if (itemMouse.containsMouse && !item.menuOpen
+                    && !(item.dockWindow && item.dockWindow.dragging))
                 tooltip.visible = true
         }
     }
