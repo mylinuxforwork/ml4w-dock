@@ -6,10 +6,23 @@ import QtQuick.Layouts
 import QtQuick.Effects
 import qs.DockApp
 
-// Application dock: the running Hyprland applications plus a persistent list of 
-// pinned ones, on a single (primary) screen at the bottom edge.
+// Application dock: the running applications plus a persistent list of pinned
+// ones, on a single (primary) screen at the bottom edge.
+//
+// It runs on any compositor with wlr-layer-shell and
+// wlr-foreign-toplevel-management (Hyprland, niri, Sway, ...). The Hyprland
+// integrations — primary monitor lookup and the focus grab that closes the
+// context menu — are only used while Hyprland is running; elsewhere the dock
+// falls back to compositor-neutral behaviour.
 PanelWindow {
     id: root
+
+    // Hyprland sets this for every process it starts. Checked before anything
+    // touches the Hyprland singleton, which would otherwise try (and warn
+    // about failing) to reach Hyprland's IPC socket on other compositors.
+    // Unset comes back as null/undefined, both falsy, as is an empty value.
+    readonly property bool isHyprland:
+        !!Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")
 
     // --- WAYLAND CONFIGURATION ---
     WlrLayershell.layer: WlrLayer.Top
@@ -24,19 +37,30 @@ PanelWindow {
         ? ExclusionMode.Normal
         : ExclusionMode.Ignore
 
-    // Shown on the primary screen only: the Hyprland monitor with id 0, matched
-    // to a Quickshell screen by name. Falls back to the first known screen.
+    // Shown on one screen only:
+    //   1. dock.screen, an output name ("DP-1", "eDP-1"), when it is set and
+    //      that output is connected;
+    //   2. on Hyprland, the monitor with id 0;
+    //   3. otherwise the first screen Quickshell knows.
     screen: {
         const screens = Quickshell.screens
         if (!screens || screens.length === 0)
             return null
-        const monitors = Hyprland.monitors.values
-        for (let i = 0; i < monitors.length; i++) {
-            if (monitors[i].id !== 0)
-                continue
+        const wanted = `${root.settings.dock.screen ?? ""}`.trim()
+        if (wanted !== "") {
             for (let s = 0; s < screens.length; s++)
-                if (screens[s].name === monitors[i].name)
+                if (screens[s].name === wanted)
                     return screens[s]
+        }
+        if (root.isHyprland) {
+            const monitors = Hyprland.monitors.values
+            for (let i = 0; i < monitors.length; i++) {
+                if (monitors[i].id !== 0)
+                    continue
+                for (let s = 0; s < screens.length; s++)
+                    if (screens[s].name === monitors[i].name)
+                        return screens[s]
+            }
         }
         return screens[0]
     }
@@ -262,11 +286,22 @@ PanelWindow {
 
     // Dismiss the menu when the pointer or keyboard goes to another window. The
     // grab is held on this window (a layer surface), so clicks on the dock and
-    // on the menu itself still arrive normally.
+    // on the menu itself still arrive normally. The protocol behind it is
+    // Hyprland's own, so it is only used there.
     HyprlandFocusGrab {
         windows: [root]
-        active: contextMenu.visible
+        active: root.isHyprland && contextMenu.visible
         onCleared: root.closeMenu()
+    }
+
+    // Elsewhere a click in another window never reaches the dock, so the menu
+    // closes once the pointer has left the dock window (which, while the menu
+    // is open, covers the menu as well) for menuCloseDelay ms. Coming back in
+    // time keeps it open.
+    Timer {
+        id: menuCloseDelay
+        interval: 800
+        onTriggered: root.closeMenu()
     }
 
     // Slid into view when autohide is off, while the pointer is on the dock (or
@@ -365,9 +400,12 @@ PanelWindow {
         onHoveredChanged: {
             if (dockHover.hovered) {
                 hideDelay.stop()
+                menuCloseDelay.stop()
                 root.pointerHeld = true
             } else {
                 hideDelay.restart()
+                if (!root.isHyprland && root.menuOpen)
+                    menuCloseDelay.restart()
             }
         }
     }

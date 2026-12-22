@@ -10,6 +10,11 @@ It is created empty on first start and merged over the
 built-in defaults below, so it only needs to carry the values you want to
 change. The dock writes enabled / autohide / the pinned app list back into it.
 
+dock.screen is the output the dock is shown on, by name ("DP-1", "eDP-1";
+`hyprctl monitors` or `niri msg outputs` lists them). Empty, or an output that
+is not connected: on Hyprland the monitor with id 0, elsewhere the first
+screen.
+
 dock.launcherCommand is what a left click on the launcher button runs. It is
 run through bash, so a leading ~, arguments and pipes all work.
 
@@ -33,8 +38,10 @@ setting is ""): the border fades with the background. Off: the border stays at
 80% opacity.
 
 theme.blurFile holds "on" or "off", written by the Blur switch in the ML4W
-sidebar (which also turns on a Hyprland blur rule). While it is "on", the drop
-shadow is hidden, because the blur would end in a hard edge around it.
+sidebar (which also turns on a Hyprland blur rule; other compositors need
+their own blur rule for the dock's layer surface, namespace "quickshell").
+While it is "on", the drop shadow is hidden, because the blur would end in a
+hard edge around it.
 */
 {
     "dock": {
@@ -46,6 +53,7 @@ shadow is hidden, because the blur would end in a hard edge around it.
         "reserveSpace": true,
         "hideDelay": 400,
         "launcherButton": true,
+        "screen": "",
         "launcherCommand": "~/.config/hypr/scripts/launcher.sh",
         "editorCommand": "~/.config/ml4w/settings/editor.sh"
     },

@@ -1,7 +1,8 @@
 # ML4W Dock
 
-A dock for Hyprland built with [Quickshell](https://quickshell.org). Part of 
-[ML4W OS](https://github.com/mylinuxforwork/dotfiles), but it also runs on its own.
+A dock for Hyprland and niri built with [Quickshell](https://quickshell.org).
+Part of [ML4W OS](https://github.com/mylinuxforwork/dotfiles), but it also runs
+on its own.
 
 ![ML4W Dock](screenshots/dock.png)
 
@@ -43,6 +44,28 @@ hl.on("hyprland.start", function ()
 end)
 ```
 
+### niri and other compositors
+
+The dock runs on any Wayland compositor that supports the wlr-layer-shell and
+wlr-foreign-toplevel-management protocols, such as niri or Sway. To start it
+with niri, add this line to `~/.config/niri/config.kdl`:
+
+```kdl
+spawn-at-startup "ml4w-dock"
+```
+
+Differences from Hyprland:
+
+- Without `dock.screen` the dock appears on the first screen. Set `dock.screen`
+  to an output name from `niri msg outputs` to choose another one.
+- An open context menu closes when the pointer leaves the dock, rather than when
+  you click into another window.
+- The default `dock.launcherCommand` and `dock.editorCommand` are scripts from
+  the ML4W Hyprland dotfiles. Point them at your own launcher and editor, e.g.
+  `"fuzzel"` and `"code"`.
+- Blur needs a layer rule for the namespace `quickshell` in your compositor's
+  config.
+
 ## IPC
 
 ```bash
@@ -68,6 +91,9 @@ and merged over the built-in defaults, so it only needs the values you want to
 change. [`DockApp/config.json`](DockApp/config.json) lists every setting with
 its default value.
 
+- `dock.screen` is the output the dock is shown on, by name (e.g. `DP-1`).
+  When it is empty or not connected, the dock uses Hyprland's primary monitor,
+  or the first screen on other compositors.
 - `dock.launcherCommand` runs when you left-click the launcher button.
 - `dock.editorCommand` opens `config.json` ("Edit configuration" in the dock
   menu). The file path is appended as the last argument. If the command is empty

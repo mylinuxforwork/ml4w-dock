@@ -30,7 +30,7 @@ Singleton {
     readonly property var defaultSettings: ({
         "dock":   { "enabled": true, "autohide": false, "iconSize": 32,
                     "spacing": 8, "marginBottom": 16, "reserveSpace": true,
-                    "hideDelay": 400, "launcherButton": true,
+                    "hideDelay": 400, "launcherButton": true, "screen": "",
                     "launcherCommand": "~/.config/hypr/scripts/launcher.sh",
                     "editorCommand": "~/.config/ml4w/settings/editor.sh" },
         "pill":   { "radius": 16, "padding": 12, "animationDuration": 350 },
