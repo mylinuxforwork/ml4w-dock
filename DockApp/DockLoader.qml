@@ -1,5 +1,6 @@
 import Quickshell
 import Quickshell.Io
+import QtQuick
 import qs.DockApp
 
 // Owns the dock's lifecycle. The DockWindow — and with it the Wayland layer
@@ -40,8 +41,26 @@ Scope {
     // Waits for the settings files before building the window, so the dock is
     // created once with the values from disk. See DockSettings.ready.
     LazyLoader {
-        active: DockSettings.ready && DockSettings.enabled
+        active: DockSettings.ready && DockSettings.enabled && !root.remapping
         DockWindow {}
+    }
+
+    // Rebuild the dock after the set of outputs changes. On resume from
+    // hibernate (and on a monitor unplug/replug) Hyprland drops the output, the
+    // layer surface is closed, and Quickshell does not recreate it when the
+    // output comes back. Recreate the window once the outputs have settled.
+    property bool remapping: false
+    Connections {
+        target: Quickshell
+        function onScreensChanged() {
+            root.remapping = true
+            remapTimer.restart()
+        }
+    }
+    Timer {
+        id: remapTimer
+        interval: 500
+        onTriggered: root.remapping = false
     }
 
     // The settings dialog, built only while it is open. Separate from the dock
